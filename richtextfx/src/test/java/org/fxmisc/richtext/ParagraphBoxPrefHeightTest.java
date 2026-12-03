@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.function.Function;
 
 import javafx.scene.Node;
+import javafx.scene.control.IndexRange;
 import javafx.scene.text.Font;
 import javafx.scene.text.TextFlow;
 
@@ -16,6 +17,7 @@ import org.fxmisc.richtext.model.StyledSegment;
 import org.fxmisc.richtext.model.TextOps;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Assumptions;
+import org.reactfx.value.Var;
 
 /**
  * The preferred height of a {@link ParagraphBox} is served from a cache keyed on the width it is asked for,
@@ -149,6 +151,39 @@ public class ParagraphBoxPrefHeightTest {
         b.inlayFactoryProperty().set(i -> Collections.emptyList());
         b.prefHeight(800);
         assertEquals(before + 2, b.prefHeightComputations());
+    }
+
+    /**
+     * A selection that moves (a caret too: both listen the same way) changes no size. It must lay out the text
+     * flow's own shapes again without dirtying the cell: VirtualFlow re-measures a cell whose layout is dirty,
+     * and TextFlow measures by laying out its whole text several times, seconds on a paragraph of megabytes.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void aMovedSelectionLaysOutTheFlowAloneAndKeepsTheCache() {
+        ParagraphBox<String, String, String> b = box("hello world");
+        TextFlow text = (TextFlow) b.getChildrenUnmodifiable().get(0);
+        Var<IndexRange> range = Var.newSimpleVar(new IndexRange(0, 2));
+        Selection<String, String, String> key = (Selection<String, String, String>) java.lang.reflect.Proxy.newProxyInstance(
+                Selection.class.getClassLoader(), new Class<?>[] {Selection.class}, (p, m, a) -> {
+                    switch (m.getName()) {
+                        case "hashCode": return System.identityHashCode(p);
+                        case "equals": return p == a[0];
+                        default: return null;
+                    }
+                });
+        b.selectionsProperty().put(key, new SelectionPath(range));
+        b.resize(800, b.prefHeight(800));
+        b.layout();
+        int before = b.prefHeightComputations();
+        assertFalse(b.isNeedsLayout());
+
+        range.setValue(new IndexRange(1, 5));
+
+        assertTrue(text.isNeedsLayout(), "the flow must lay its selection shape out again");
+        assertFalse(b.isNeedsLayout(), "a moved selection must not ask the cell to be measured again");
+        b.prefHeight(800);
+        assertEquals(before, b.prefHeightComputations());
     }
 
     @Test

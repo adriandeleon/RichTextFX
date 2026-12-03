@@ -111,7 +111,12 @@ class ParagraphText<PS, SEG, S> extends TextFlowExt {
         Val<Double> leftInset = Val.map(insetsProperty(), Insets::getLeft);
         Val<Double> topInset = Val.map(insetsProperty(), Insets::getTop);
 
-        ChangeListener<IndexRange> selectionRangeListener = (obs, ov, nv) -> requestLayout();
+        // A caret or selection that moves changes no size: only this flow's own shapes must be laid out again.
+        // requestLayout() would also go up to the cell, and VirtualFlow re-measures a cell whose layout is dirty:
+        // its preferred width and height, which TextFlow answers by laying out its whole text two to five times
+        // (it switches the wrapping width to 0 and back). On a paragraph of megabytes that is seconds per caret
+        // move. setNeedsLayout(true) marks this node alone and still gets it a layout pass.
+        ChangeListener<IndexRange> selectionRangeListener = (obs, ov, nv) -> setNeedsLayout(true);
         selectionPathListener = change -> {
             if (change.wasRemoved()) {
                 SelectionPath p = change.getValueRemoved();
@@ -133,7 +138,7 @@ class ParagraphText<PS, SEG, S> extends TextFlowExt {
         };
         selections.addListener( selectionPathListener );
 
-        ChangeListener<Integer> caretPositionListener = (obs, ov, nv) -> requestLayout();
+        ChangeListener<Integer> caretPositionListener = (obs, ov, nv) -> setNeedsLayout(true); // as above
         caretNodeListener = change -> {
             if (change.wasRemoved()) {
                 CaretNode caret = change.getElementRemoved();
